@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini PC Remote</title>
+<style>
+  body{margin:0;background:#111318;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif;padding:16px}
+  h2{margin:0 0 12px;font-size:19px}
+  input,button{font-size:16px;border-radius:10px;border:none;padding:12px;box-sizing:border-box}
+  input{width:100%;background:#1c212c;color:#fff;margin-bottom:8px;border:1px solid #2b3140}
+  #log{background:#0b0d11;border:1px solid #2b3140;border-radius:10px;padding:10px;height:44vh;overflow:auto;font-size:13px;white-space:pre-wrap;margin-bottom:10px}
+  .row{display:flex;gap:8px;margin-bottom:8px}
+  button{flex:1;color:#fff;font-weight:600;cursor:pointer}
+  .send{background:#2563eb}.stop{background:#dc2626}.ref{background:#374151}.save{background:#059669}.warn{background:#b45309}
+  small{color:#9ca3af;display:block;margin-bottom:8px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+  <h2>Gemini PC Remote</h2>
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView">
+    <input id="userBox" placeholder="ID (hzarts_)" autocomplete="username" />
+    <input id="passBox" type="password" placeholder="Password" autocomplete="current-password" />
+    <div class="row">
+      <button class="save" onclick="doLogin()">Login</button>
+    </div>
+    <small id="loginStatus">Sign in with your ID and password.</small>
+  </div>
+
+  <!-- REMOTE VIEW -->
+  <div id="appView" class="hidden">
+    <small id="status">Signed in as hzarts_</small>
+    <div id="log">Ready. Send a command to your PC...</div>
+    <input id="cmd" placeholder="Type or tap mic on phone keyboard..." />
+    <div class="row">
+      <button class="send" onclick="sendCmd()">Send</button>
+      <button class="stop" onclick="post('/stop')">Stop</button>
+      <button class="ref" onclick="post('/refresh')">Refresh</button>
+    </div>
+    <div class="row">
+      <button class="warn" onclick="resetPass()">Reset Password</button>
+      <button class="ref" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+
+<script>
+  // Password & backend config loaded from your Drive JSON (keep public HTML password-free)
+  const DRIVE_CONFIG_URL = "https://drive.google.com/uc?export=download&id=1E4Xfs0NUwi2JtD7fK9i0s4AzknvkgKEI";
+  const DEFAULT_USER = "hzarts_";
+
+  const loginView = document.getElementById('loginView');
+  const appView = document.getElementById('appView');
+  const userInput = document.getElementById('userBox');
+  const passInput = document.getElementById('passBox');
+  const loginStatus = document.getElementById('loginStatus');
+  const statusEl = document.getElementById('status');
+  const logEl = document.getElementById('log');
+
+  let baseUrl = "";
+  let pin = localStorage.getItem('gemini_pc_pin') || "";
+
+  async function loadConfig() {
+    try {
+      const r = await fetch(DRIVE_CONFIG_URL);
+      const cfg = await r.json();
+      baseUrl = (cfg.tunnel_url || cfg.backend_url || "").replace(/\/+$/, "");
+    } catch (e) {}
+  }
+
+  function showApp() {
+    loginView.classList.add('hidden');
+    appView.classList.remove('hidden');
+    refreshLog();
+  }
+
+  function doLogout() {
+    localStorage.removeItem('gemini_pc_pin');
+    pin = "";
+    passInput.value = "";
+    appView.classList.add('hidden');
+    loginView.classList.remove('hidden');
+    loginStatus.textContent = "Logged out.";
+  }
+
+  async function doLogin() {
+    const u = userInput.value.trim();
+    const p = passInput.value.trim();
+    if (u !== DEFAULT_USER) { loginStatus.textContent = "Invalid ID."; return; }
+    if (!p) { loginStatus.textContent = "Enter your password."; return; }
+    await loadConfig();
+    if (!baseUrl) {
+      pin = p;
+      localStorage.setItem('gemini_pc_pin', p);
+      showApp();
+      statusEl.textContent = "Signed in as " + DEFAULT_USER + " (set backend_url in Drive JSON)";
+      return;
+    }
+    try {
+      const r = await fetch(baseUrl + "/log", { headers: { "X-Remote-Pin": p } });
+      if (r.status === 401) { loginStatus.textContent = "Wrong password."; return; }
+      pin = p;
+      localStorage.setItem('gemini_pc_pin', p);
+      showApp();
+    } catch (e) {
+      loginStatus.textContent = "PC offline (check gemini_chrome_bar.py & Drive JSON).";
+    }
+  }
+
+  async function refreshLog() {
+    if (!baseUrl || !pin || appView.classList.contains('hidden')) return;
+    try {
+      const r = await fetch(baseUrl + "/log", { headers: { "X-Remote-Pin": pin } });
+      if (r.status === 401) { doLogout(); loginStatus.textContent = "Password changed — sign in again."; return; }
+      logEl.textContent = await r.text();
+      logEl.scrollTop = logEl.scrollHeight;
+      statusEl.textContent = "Connected (" + DEFAULT_USER + ")";
+    } catch (e) {
+      statusEl.textContent = "PC offline";
+    }
+  }
+
+  async function sendCmd() {
+    if (!baseUrl) return;
+    const c = document.getElementById('cmd');
+    const v = c.value.trim();
+    if (!v) return;
+    c.value = "";
+    await fetch(baseUrl + "/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Remote-Pin": pin },
+      body: JSON.stringify({ prompt: v })
+    });
+    setTimeout(refreshLog, 400);
+  }
+
+  async function post(ep) {
+    if (!baseUrl) return;
+    await fetch(baseUrl + ep, { method: "POST", headers: { "X-Remote-Pin": pin } });
+    setTimeout(refreshLog, 400);
+  }
+
+  async function resetPass() {
+    const np = prompt("Enter new password (min 4 characters):");
+    if (!np || np.trim().length < 4) return;
+    if (!baseUrl) { alert("Connect backend_url in Drive JSON first."); return; }
+    const r = await fetch(baseUrl + "/change_pin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Remote-Pin": pin },
+      body: JSON.stringify({ new_pin: np.trim() })
+    });
+    if (r.ok) {
+      pin = np.trim();
+      localStorage.setItem('gemini_pc_pin', pin);
+      alert("Password reset successfully!");
+    }
+  }
+
+  document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
+  setInterval(refreshLog, 2000);
+  loadConfig().then(() => { if (pin) showApp(); });
+</script>
+</body>
+</html>
