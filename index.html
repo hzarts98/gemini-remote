@@ -76,7 +76,7 @@
     statusEl.textContent = "Online (" + DEFAULT_USER + ")";
     if (pollTimer) clearInterval(pollTimer);
     pollReplies();
-    pollTimer = setInterval(pollReplies, 2000);
+    pollTimer = setInterval(pollReplies, 6000);
   }
 
   function doLogout() {
@@ -150,6 +150,7 @@
     if (!pin || appView.classList.contains('hidden')) return;
     try {
       const r = await fetch(REP_POLL_URL + lastSince);
+      if (!r.ok) { statusEl.textContent = "Relay error: HTTP " + r.status; return; }
       const txt = await r.text();
       if (!txt.trim()) return;
       for (const line of txt.trim().split("\n")) {
@@ -164,7 +165,7 @@
       }
       statusEl.textContent = "Online (" + DEFAULT_USER + ")";
     } catch (e) {
-      statusEl.textContent = "Reconnecting...";
+      statusEl.textContent = "Relay unreachable: " + (e.message || e);
     }
   }
 
