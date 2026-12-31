@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gemini PC Remote</title>
+<style>
+  body{margin:0;background:#111318;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif;padding:16px}
+  h2{margin:0 0 12px;font-size:19px}
+  input,button{font-size:16px;border-radius:10px;border:none;padding:12px;box-sizing:border-box}
+  input{width:100%;background:#1c212c;color:#fff;margin-bottom:8px;border:1px solid #2b3140}
+  #log{background:#0b0d11;border:1px solid #2b3140;border-radius:10px;padding:12px;height:46vh;overflow:auto;font-size:13px;white-space:pre-wrap;margin-bottom:10px;line-height:1.45}
+  .row{display:flex;gap:8px;margin-bottom:8px}
+  button{flex:1;color:#fff;font-weight:600;cursor:pointer}
+  .send{background:#2563eb}.stop{background:#dc2626}.ref{background:#374151}.save{background:#059669}.warn{background:#b45309}
+  small{color:#9ca3af;display:block;margin-bottom:8px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+  <h2>Gemini PC Remote</h2>
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView">
+    <input id="userBox" placeholder="ID (hzarts_)" autocomplete="username" />
+    <input id="passBox" type="password" placeholder="Password / PIN" autocomplete="current-password" />
+    <div class="row">
+      <button class="save" onclick="doLogin()">Login</button>
+    </div>
+    <small id="loginStatus">Sign in with your ID and PC PIN (C:\Users\PC-4\remote_pin.txt).</small>
+  </div>
+
+  <!-- REMOTE VIEW -->
+  <div id="appView" class="hidden">
+    <small id="status">Connected online (hzarts_)</small>
+    <div id="log">Ready. Send a command to your PC...</div>
+    <input id="cmd" placeholder="Type a command for your PC..." />
+    <div class="row">
+      <button class="send" onclick="sendCmd()">Send</button>
+      <button class="stop" onclick="sendAction('stop')">Stop</button>
+      <button class="ref" onclick="sendAction('refresh')">Refresh</button>
+    </div>
+    <div class="row">
+      <button class="warn" onclick="resetPass()">Reset Password</button>
+      <button class="ref" onclick="doLogout()">Logout</button>
+    </div>
+  </div>
+
+<script>
+  const DEFAULT_USER = "hzarts_";
+  const CMD_URL = "https://ntfy.sh/hzarts98-gem-cmd-7x4k9m";
+  const REP_POLL_URL = "https://ntfy.sh/hzarts98-gem-rep-7x4k9m/json?poll=1&since=";
+
+  const loginView = document.getElementById('loginView');
+  const appView = document.getElementById('appView');
+  const userInput = document.getElementById('userBox');
+  const passInput = document.getElementById('passBox');
+  const loginStatus = document.getElementById('loginStatus');
+  const statusEl = document.getElementById('status');
+  const logEl = document.getElementById('log');
+
+  let pin = localStorage.getItem('gemini_pc_pin') || "";
+  let seenIds = new Set();
+  let lastSince = Math.floor(Date.now() / 1000) - 300;
+  let pollTimer = null;
+
+  function appendLine(text) {
+    if (logEl.textContent === "Ready. Send a command to your PC...") logEl.textContent = "";
+    logEl.textContent += (logEl.textContent ? "\n" : "") + text;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function showApp() {
+    loginView.classList.add('hidden');
+    appView.classList.remove('hidden');
+    statusEl.textContent = "Online (" + DEFAULT_USER + ")";
+    if (pollTimer) clearInterval(pollTimer);
+    pollReplies();
+    pollTimer = setInterval(pollReplies, 2000);
+  }
+
+  function doLogout() {
+    localStorage.removeItem('gemini_pc_pin');
+    pin = "";
+    passInput.value = "";
+    if (pollTimer) clearInterval(pollTimer);
+    appView.classList.add('hidden');
+    loginView.classList.remove('hidden');
+    loginStatus.textContent = "Logged out.";
+  }
+
+  function doLogin() {
+    const u = userInput.value.trim();
+    const p = passInput.value.trim();
+    if (u !== DEFAULT_USER) { loginStatus.textContent = "Invalid ID."; return; }
+    if (!p) { loginStatus.textContent = "Enter your PC PIN/password."; return; }
+    pin = p;
+    localStorage.setItem('gemini_pc_pin', p);
+    loginStatus.textContent = "";
+    showApp();
+  }
+
+  async function publishPayload(payload) {
+    const res = await fetch(CMD_URL, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+  }
+
+  async function sendCmd() {
+    const c = document.getElementById('cmd');
+    const v = c.value.trim();
+    if (!v || !pin) return;
+    c.value = "";
+    appendLine("[You] " + v);
+    try {
+      await publishPayload({ action: "send", prompt: v, pin: pin, ts: Date.now() });
+      statusEl.textContent = "Sent to PC (" + DEFAULT_USER + ")";
+    } catch (e) {
+      statusEl.textContent = "Send failed: " + e.message;
+    }
+  }
+
+  async function sendAction(action) {
+    if (!pin) return;
+    try {
+      await publishPayload({ action: action, pin: pin, ts: Date.now() });
+      appendLine("[You] (" + action.toUpperCase() + ")");
+      statusEl.textContent = action.toUpperCase() + " sent";
+    } catch (e) {
+      statusEl.textContent = "Failed: " + e.message;
+    }
+  }
+
+  async function resetPass() {
+    const np = prompt("Enter new password / PIN (min 4 characters):");
+    if (!np || np.trim().length < 4) return;
+    try {
+      await publishPayload({ action: "change_pin", new_pin: np.trim(), pin: pin, ts: Date.now() });
+      pin = np.trim();
+      localStorage.setItem('gemini_pc_pin', pin);
+      alert("Password update sent to PC!");
+    } catch (e) {
+      alert("Failed to send password update.");
+    }
+  }
+
+  async function pollReplies() {
+    if (!pin || appView.classList.contains('hidden')) return;
+    try {
+      const r = await fetch(REP_POLL_URL + lastSince);
+      const txt = await r.text();
+      if (!txt.trim()) return;
+      for (const line of txt.trim().split("\n")) {
+        if (!line.trim()) continue;
+        try {
+          const ev = JSON.parse(line);
+          if (ev.id && seenIds.has(ev.id)) continue;
+          if (ev.id) seenIds.add(ev.id);
+          if (ev.time && ev.time >= lastSince) lastSince = ev.time;
+          if (ev.message) appendLine(ev.message);
+        } catch (e) {}
+      }
+      statusEl.textContent = "Online (" + DEFAULT_USER + ")";
+    } catch (e) {
+      statusEl.textContent = "Reconnecting...";
+    }
+  }
+
+  document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
+  if (pin) showApp();
+</script>
+</body>
+</html>
