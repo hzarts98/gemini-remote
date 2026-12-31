@@ -24,15 +24,16 @@
   <div id="loginView">
     <input id="userBox" placeholder="ID (hzarts_)" autocomplete="username" />
     <input id="passBox" type="password" placeholder="Password / PIN" autocomplete="current-password" />
+    <input id="tokBox" type="password" placeholder="GitHub Token (stored only on this device)" autocomplete="off" />
     <div class="row">
       <button class="save" onclick="doLogin()">Login</button>
     </div>
-    <small id="loginStatus">Sign in with your ID and PC PIN (C:\Users\PC-4\remote_pin.txt).</small>
+    <small id="loginStatus">Uses private repo hzarts98/gemini-inbox #1.</small>
   </div>
 
   <!-- REMOTE VIEW -->
   <div id="appView" class="hidden">
-    <small id="status">Connected online (hzarts_)</small>
+    <small id="status">Connected via GitHub (hzarts_)</small>
     <div id="log">Ready. Send a command to your PC...</div>
     <input id="cmd" placeholder="Type a command for your PC..." />
     <div class="row">
@@ -48,20 +49,22 @@
 
 <script>
   const DEFAULT_USER = "hzarts_";
-  const CMD_URL = "https://ntfy.sh/hzarts98-gem-cmd-7x4k9m";
-  const REP_POLL_URL = "https://ntfy.sh/hzarts98-gem-rep-7x4k9m/json?poll=1&since=";
+  const GH_API = "https://api.github.com/repos/hzarts98/gemini-inbox/issues/1/comments";
 
   const loginView = document.getElementById('loginView');
   const appView = document.getElementById('appView');
   const userInput = document.getElementById('userBox');
   const passInput = document.getElementById('passBox');
+  const tokInput = document.getElementById('tokBox');
   const loginStatus = document.getElementById('loginStatus');
   const statusEl = document.getElementById('status');
   const logEl = document.getElementById('log');
 
+  userInput.value = DEFAULT_USER;
+  tokInput.value = localStorage.getItem('gemini_gh_token') || "";
   let pin = "";
+  let token = "";
   let seenIds = new Set();
-  let lastSince = "10m";
   let pollTimer = null;
 
   function appendLine(text) {
@@ -70,17 +73,24 @@
     logEl.scrollTop = logEl.scrollHeight;
   }
 
+  function ghHeaders() {
+    return {
+      "Accept": "application/vnd.github+json",
+      "Authorization": "Bearer " + token,
+      "Content-Type": "application/json"
+    };
+  }
+
   function showApp() {
     loginView.classList.add('hidden');
     appView.classList.remove('hidden');
-    statusEl.textContent = "Online (" + DEFAULT_USER + ")";
+    statusEl.textContent = "Online via GitHub (" + DEFAULT_USER + ")";
     if (pollTimer) clearInterval(pollTimer);
     pollReplies();
-    pollTimer = setInterval(pollReplies, 6000);
+    pollTimer = setInterval(pollReplies, 4000);
   }
 
   function doLogout() {
-    localStorage.removeItem('gemini_pc_pin');
     pin = "";
     passInput.value = "";
     if (pollTimer) clearInterval(pollTimer);
@@ -89,44 +99,55 @@
     loginStatus.textContent = "Logged out.";
   }
 
-  function doLogin() {
+  async function doLogin() {
     const u = userInput.value.trim();
     const p = passInput.value.trim();
+    const t = tokInput.value.trim();
     if (u !== DEFAULT_USER) { loginStatus.textContent = "Invalid ID."; return; }
     if (!p) { loginStatus.textContent = "Enter your PC PIN/password."; return; }
-    pin = p;
-    localStorage.setItem('gemini_pc_pin', p);
-    loginStatus.textContent = "";
-    showApp();
+    if (!t) { loginStatus.textContent = "Enter your GitHub Token for hzarts98/gemini-inbox."; return; }
+    loginStatus.textContent = "Checking GitHub...";
+    token = t;
+    try {
+      const r = await fetch(GH_API + "?per_page=1", { headers: ghHeaders() });
+      if (!r.ok) { loginStatus.textContent = "GitHub auth failed: HTTP " + r.status; return; }
+      localStorage.setItem('gemini_gh_token', t);
+      pin = p;
+      loginStatus.textContent = "";
+      showApp();
+    } catch (e) {
+      loginStatus.textContent = "Network error: " + e.message;
+    }
   }
 
-  async function publishPayload(payload) {
-    const res = await fetch(CMD_URL, {
+  async function postComment(bodyText) {
+    const r = await fetch(GH_API, {
       method: "POST",
-      body: JSON.stringify(payload)
+      headers: ghHeaders(),
+      body: JSON.stringify({ body: bodyText })
     });
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    if (!r.ok) throw new Error("HTTP " + r.status);
   }
 
   async function sendCmd() {
     const c = document.getElementById('cmd');
     const v = c.value.trim();
-    if (!v || !pin) return;
+    if (!v || !pin || !token) return;
     c.value = "";
     appendLine("[You] " + v);
     try {
-      await publishPayload({ action: "send", prompt: v, pin: pin, ts: Date.now() });
-      statusEl.textContent = "Sent to PC (" + DEFAULT_USER + ")";
+      await postComment(v);
+      statusEl.textContent = "Sent via GitHub";
     } catch (e) {
       statusEl.textContent = "Send failed: " + e.message;
     }
   }
 
   async function sendAction(action) {
-    if (!pin) return;
+    if (!pin || !token) return;
     try {
-      await publishPayload({ action: action, pin: pin, ts: Date.now() });
-      appendLine("[You] (" + action.toUpperCase() + ")");
+      await postComment("/" + action);
+      appendLine("[You] (/" + action + ")");
       statusEl.textContent = action.toUpperCase() + " sent";
     } catch (e) {
       statusEl.textContent = "Failed: " + e.message;
@@ -136,41 +157,29 @@
   async function resetPass() {
     const np = prompt("Enter new password / PIN (min 4 characters):");
     if (!np || np.trim().length < 4) return;
-    try {
-      await publishPayload({ action: "change_pin", new_pin: np.trim(), pin: pin, ts: Date.now() });
-      pin = np.trim();
-      localStorage.setItem('gemini_pc_pin', pin);
-      alert("Password update sent to PC!");
-    } catch (e) {
-      alert("Failed to send password update.");
-    }
+    pin = np.trim();
+    alert("PIN updated on this device.");
   }
 
   async function pollReplies() {
-    if (!pin || appView.classList.contains('hidden')) return;
+    if (!token || appView.classList.contains('hidden')) return;
     try {
-      const r = await fetch(REP_POLL_URL + lastSince);
-      if (!r.ok) { statusEl.textContent = "Relay error: HTTP " + r.status; return; }
-      const txt = await r.text();
-      if (!txt.trim()) return;
-      for (const line of txt.trim().split("\n")) {
-        if (!line.trim()) continue;
-        try {
-          const ev = JSON.parse(line);
-          if (ev.id && seenIds.has(ev.id)) continue;
-          if (ev.id) seenIds.add(ev.id);
-          // keep relative window + seenIds dedupe
-          if (ev.message) appendLine(ev.message);
-        } catch (e) {}
+      const r = await fetch(GH_API + "?per_page=30", { headers: ghHeaders() });
+      if (!r.ok) { statusEl.textContent = "GitHub HTTP " + r.status; return; }
+      const list = await r.json();
+      for (const item of list) {
+        if (seenIds.has(item.id)) continue;
+        seenIds.add(item.id);
+        const b = (item.body || "").trim();
+        if (b.startsWith("[PC]")) appendLine(b);
       }
-      statusEl.textContent = "Online (" + DEFAULT_USER + ")";
+      statusEl.textContent = "Online via GitHub (" + DEFAULT_USER + ")";
     } catch (e) {
-      statusEl.textContent = "Relay unreachable: " + (e.message || e);
+      statusEl.textContent = "Error: " + e.message;
     }
   }
 
   document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
-  userInput.value = DEFAULT_USER;
 </script>
 </body>
 </html>
