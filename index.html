@@ -43,6 +43,14 @@
       <button class="stop" onclick="sendAction('stop')">Stop</button>
       <button class="ref" onclick="sendAction('refresh')">Refresh</button>
     </div>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="ref" onclick="sendAction('playpause')">▶ Play/Pause</button>
+      <button class="ref" onclick="sendAction('mute')">🔇 Mute</button>
+      <button class="ref" onclick="sendAction('voldown')">🔉 Vol -</button>
+      <button class="ref" onclick="sendAction('volup')">🔊 Vol +</button>
+      <button class="ref" onclick="sendAction('closetab')">✖ Close Tab</button>
+      <button class="warn" onclick="sendAction('lockpc')">🔒 Lock PC</button>
+    </div>
     <div class="row">
       <button class="warn" onclick="resetPass()">Reset Password</button>
       <button class="ref" onclick="doLogout()">Logout</button>
