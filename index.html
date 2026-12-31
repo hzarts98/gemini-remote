@@ -174,7 +174,8 @@
   async function pollReplies() {
     if (!token || appView.classList.contains('hidden')) return;
     try {
-      const r = await fetch(GH_API + "?per_page=30", { headers: ghHeaders() });
+      const sinceIso = new Date(Date.now() - 3600 * 1000).toISOString();
+      const r = await fetch(GH_API + "?per_page=100&since=" + encodeURIComponent(sinceIso), { headers: ghHeaders() });
       if (!r.ok) { statusEl.textContent = "GitHub HTTP " + r.status; return; }
       const list = await r.json();
       for (const item of list) {
