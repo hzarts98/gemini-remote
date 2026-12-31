@@ -226,20 +226,54 @@
   async function uploadPhoneFile(inp) {
     const f = inp.files && inp.files[0];
     inp.value = "";
-    if (!f || !pin || !token) return;
-    if (f.size > 40000) { statusEl.textContent = "File too big (max 40 KB for GitHub comment)."; return; }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const b64 = String(reader.result || "").split(",")[1] || "";
-      if (!b64) return;
-      const safeName = (f.name || "file.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
-      appendLine("[You] Sending file: " + safeName);
-      try {
-        await postComment("[FILE:" + safeName + "]" + b64);
-        statusEl.textContent = "Sent file: " + safeName;
-      } catch (e) {
-        statusEl.textContent = "File send failed: " + e.message;
+    if (!f || !pin || !token) { appendLine("[Error] Please log in first."); return; }
+    const safeName = (f.name || "file.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+
+    async function sendB64(name, b64) {
+      if (b64.length > 60000) {
+        appendLine("[Error] File too large even after compression (" + Math.round(b64.length/1024) + " KB). Max ~45 KB.");
+        return;
       }
+      appendLine("[You] Sending file: " + name + " (" + Math.round(b64.length/1024) + " KB)...");
+      try {
+        await postComment("[FILE:" + name + "]" + b64);
+        statusEl.textContent = "Sent file: " + name;
+      } catch (e) {
+        appendLine("[Error] File send failed: " + e.message);
+      }
+    }
+
+    if (f.type && f.type.startsWith("image/")) {
+      const img = new Image();
+      const reader = new FileReader();
+      reader.onload = () => {
+        img.onload = () => {
+          const maxW = 720;
+          let w = img.width, h = img.height;
+          if (w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+          const cv = document.createElement("canvas");
+          cv.width = w; cv.height = h;
+          cv.getContext("2d").drawImage(img, 0, 0, w, h);
+          const dataUrl = cv.toDataURL("image/jpeg", 0.5);
+          const b64 = dataUrl.split(",")[1] || "";
+          const jpgName = safeName.replace(/\.[^.]+$/, "") + ".jpg";
+          sendB64(jpgName, b64);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(f);
+      return;
+    }
+
+    if (f.size > 44000) {
+      appendLine("[Error] File too big (" + Math.round(f.size/1024) + " KB). Max 44 KB for non-image files.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const b64 = String(reader.result || "").split(",")[1] || "";
+      if (!b64) { appendLine("[Error] Could not read file."); return; }
+      sendB64(safeName, b64);
     };
     reader.readAsDataURL(f);
   }
