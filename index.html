@@ -59,7 +59,7 @@
   const statusEl = document.getElementById('status');
   const logEl = document.getElementById('log');
 
-  let pin = localStorage.getItem('gemini_pc_pin') || "";
+  let pin = "";
   let seenIds = new Set();
   let lastSince = Math.floor(Date.now() / 1000) - 300;
   let pollTimer = null;
@@ -169,7 +169,7 @@
   }
 
   document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
-  if (pin) showApp();
+  userInput.value = DEFAULT_USER;
 </script>
 </body>
 </html>
