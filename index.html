@@ -39,6 +39,7 @@
     <div class="row">
       <button class="send" onclick="sendCmd()">Send</button>
       <button id="micBtn" class="save" onclick="startVoice()">🎤 Mic</button>
+      <button class="warn" onclick="sendAction('screenshot')">📸 Screen</button>
       <button class="stop" onclick="sendAction('stop')">Stop</button>
       <button class="ref" onclick="sendAction('refresh')">Refresh</button>
     </div>
@@ -172,7 +173,14 @@
         if (seenIds.has(item.id)) continue;
         seenIds.add(item.id);
         const b = (item.body || "").trim();
-        if (b.startsWith("[PC]")) appendLine(b);
+        if (b.startsWith("[PC_IMG]")) {
+          const img = document.createElement("img");
+          img.src = "data:image/jpeg;base64," + b.slice(8).trim();
+          img.style.cssText = "width:100%;border-radius:8px;margin:6px 0;display:block;";
+          if (logEl.textContent === "Ready. Send a command to your PC...") logEl.textContent = "";
+          logEl.appendChild(img);
+          logEl.scrollTop = logEl.scrollHeight;
+        } else if (b.startsWith("[PC]")) appendLine(b);
       }
       statusEl.textContent = "Online via GitHub (" + DEFAULT_USER + ")";
     } catch (e) {
