@@ -61,7 +61,7 @@
 
   let pin = "";
   let seenIds = new Set();
-  let lastSince = Math.floor(Date.now() / 1000) - 300;
+  let lastSince = "10m";
   let pollTimer = null;
 
   function appendLine(text) {
@@ -159,7 +159,7 @@
           const ev = JSON.parse(line);
           if (ev.id && seenIds.has(ev.id)) continue;
           if (ev.id) seenIds.add(ev.id);
-          if (ev.time && ev.time >= lastSince) lastSince = ev.time;
+          // keep relative window + seenIds dedupe
           if (ev.message) appendLine(ev.message);
         } catch (e) {}
       }
