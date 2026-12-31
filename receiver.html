@@ -36,7 +36,7 @@
     const REP_POLL = "https://ntfy.sh/hzarts98-gem-rep-7x4k9m/json?poll=1&since=";
     const box = document.getElementById('logBox');
     let seen = new Set();
-    let since = Math.floor(Date.now() / 1000) - 600;
+    let since = "10m";
 
     function addLine(txt) {
       if (box.textContent.startsWith("Ready. Waiting")) box.textContent = "";
@@ -55,7 +55,7 @@
           const ev = JSON.parse(line);
           if (ev.id && seen.has(ev.id)) continue;
           if (ev.id) seen.add(ev.id);
-          if (ev.time && ev.time >= since) since = ev.time;
+          // keep relative window + seen dedupe
           if (!ev.message) continue;
           if (label === "CMD") {
             try {
