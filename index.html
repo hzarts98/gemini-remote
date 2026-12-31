@@ -38,6 +38,7 @@
     <input id="cmd" placeholder="Type a command for your PC..." />
     <div class="row">
       <button class="send" onclick="sendCmd()">Send</button>
+      <button id="micBtn" class="save" onclick="startVoice()">🎤 Mic</button>
       <button class="stop" onclick="sendAction('stop')">Stop</button>
       <button class="ref" onclick="sendAction('refresh')">Refresh</button>
     </div>
@@ -177,6 +178,29 @@
     } catch (e) {
       statusEl.textContent = "Error: " + e.message;
     }
+  }
+
+
+  function startVoice() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { statusEl.textContent = "Voice not supported in this browser."; return; }
+    const btn = document.getElementById('micBtn');
+    const rec = new SR();
+    rec.lang = 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    btn.textContent = "Listening...";
+    statusEl.textContent = "Listening for voice command...";
+    rec.onresult = (e) => {
+      const said = (e.results[0][0].transcript || "").trim();
+      if (said) {
+        document.getElementById('cmd').value = said;
+        sendCmd();
+      }
+    };
+    rec.onerror = (e) => { statusEl.textContent = "Voice error: " + e.error; };
+    rec.onend = () => { btn.textContent = "🎤 Mic"; };
+    rec.start();
   }
 
   document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
