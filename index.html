@@ -50,6 +50,8 @@
       <button class="ref" onclick="sendAction('volup')">🔊 Vol +</button>
       <button class="ref" onclick="sendAction('closetab')">✖ Close Tab</button>
       <button class="warn" onclick="sendAction('lockpc')">🔒 Lock PC</button>
+      <button class="save" onclick="document.getElementById('filePick').click()">📎 Send File</button>
+      <input id="filePick" type="file" class="hidden" onchange="uploadPhoneFile(this)" />
     </div>
     <div class="row">
       <button class="warn" onclick="resetPass()">Reset Password</button>
@@ -218,6 +220,28 @@
     rec.onerror = (e) => { statusEl.textContent = "Voice error: " + e.error; };
     rec.onend = () => { btn.textContent = "🎤 Mic"; };
     rec.start();
+  }
+
+
+  async function uploadPhoneFile(inp) {
+    const f = inp.files && inp.files[0];
+    inp.value = "";
+    if (!f || !pin || !token) return;
+    if (f.size > 40000) { statusEl.textContent = "File too big (max 40 KB for GitHub comment)."; return; }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const b64 = String(reader.result || "").split(",")[1] || "";
+      if (!b64) return;
+      const safeName = (f.name || "file.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+      appendLine("[You] Sending file: " + safeName);
+      try {
+        await postComment("[FILE:" + safeName + "]" + b64);
+        statusEl.textContent = "Sent file: " + safeName;
+      } catch (e) {
+        statusEl.textContent = "File send failed: " + e.message;
+      }
+    };
+    reader.readAsDataURL(f);
   }
 
   document.getElementById('cmd').addEventListener('keydown', e => { if (e.key === 'Enter') sendCmd(); });
