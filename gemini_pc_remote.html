@@ -59,7 +59,9 @@
   const statusEl = document.getElementById('status');
   const logEl = document.getElementById('log');
 
-  let baseUrl = "";
+  let baseUrl = (window.location.origin.startsWith("http") && !window.location.hostname.endsWith("github.io"))
+    ? window.location.origin
+    : (localStorage.getItem("gemini_pc_base") || "");
   let pin = localStorage.getItem('gemini_pc_pin') || "";
 
   async function loadConfig() {
@@ -123,7 +125,10 @@
   }
 
   async function sendCmd() {
-    if (!baseUrl) return;
+    if (!baseUrl) {
+      statusEl.textContent = "Not connected to PC backend (Drive JSON blocked by CORS). Open from PC server or set backend_url.";
+      return;
+    }
     const c = document.getElementById('cmd');
     const v = c.value.trim();
     if (!v) return;
