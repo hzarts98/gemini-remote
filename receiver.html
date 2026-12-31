@@ -22,68 +22,34 @@
   <div class="wrap">
     <div class="header">
       <h1>Gemini PC Receiver (No Login)</h1>
-      <div class="badge"><span class="dot"></span><span id="statusText">Listening online (Port 9222)</span></div>
+      <div class="badge"><span class="dot"></span><span id="statusText">Listening (Port 9222)</span></div>
     </div>
     <div id="logBox">Ready. Waiting for commands from Phone Remote (index.html)...</div>
     <div class="footer">
-      <button onclick="pollAll()">Refresh Now</button>
-      <span id="lastUpdate">Auto-syncing every 6s</span>
+      <button onclick="fetchLog()">Refresh Now</button>
+      <span id="lastUpdate">Auto-syncing every 2s</span>
     </div>
   </div>
 
   <script>
-    const CMD_POLL = "https://ntfy.sh/hzarts98-gem-cmd-7x4k9m/json?poll=1&since=";
-    const REP_POLL = "https://ntfy.sh/hzarts98-gem-rep-7x4k9m/json?poll=1&since=";
     const box = document.getElementById('logBox');
-    let seen = new Set();
-    let since = "10m";
-
-    function addLine(txt) {
-      if (box.textContent.startsWith("Ready. Waiting")) box.textContent = "";
-      box.textContent += (box.textContent ? "\n" : "") + txt;
-      box.scrollTop = box.scrollHeight;
-    }
-
-    async function fetchFeed(url, label) {
-      const r = await fetch(url + since);
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      const t = await r.text();
-      if (!t.trim()) return;
-      for (const line of t.trim().split("\n")) {
-        if (!line.trim()) continue;
-        try {
-          const ev = JSON.parse(line);
-          if (ev.id && seen.has(ev.id)) continue;
-          if (ev.id) seen.add(ev.id);
-          // keep relative window + seen dedupe
-          if (!ev.message) continue;
-          if (label === "CMD") {
-            try {
-              const p = JSON.parse(ev.message);
-              addLine(`[Phone → PC] ${p.action || "send"}: ${p.prompt || ""}`.trim());
-            } catch {
-              addLine(`[Phone → PC] ${ev.message}`);
-            }
-          } else {
-            addLine(ev.message);
-          }
-        } catch (e) {}
-      }
-    }
-
-    async function pollAll() {
+    async function fetchLog() {
       try {
-        await fetchFeed(CMD_POLL, "CMD");
-        await fetchFeed(REP_POLL, "REP");
-        document.getElementById('statusText').textContent = 'Connected online (Port 9222)';
+        const res = await fetch("http://127.0.0.1:8765/log");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const txt = await res.text();
+        if (box.textContent !== txt) {
+          box.textContent = txt || "Ready.";
+          box.scrollTop = box.scrollHeight;
+        }
+        document.getElementById('statusText').textContent = 'Connected to Python (Port 9222)';
         document.getElementById('lastUpdate').textContent = 'Updated: ' + new Date().toLocaleTimeString();
       } catch (e) {
-        document.getElementById('statusText').textContent = 'Error: ' + (e.message || e);
+        document.getElementById('statusText').textContent = 'Waiting for Python (127.0.0.1:8765)...';
       }
     }
-
-    setInterval(pollAll, 6000);
-    pollAll();
+    setInterval(fetchLog, 2000);
+    fetchLog();
   </script>
 </body>
 </html>
