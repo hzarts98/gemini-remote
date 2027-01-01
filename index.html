@@ -200,26 +200,61 @@
   }
 
 
+  let _micActive = false;
+  let _micRec = null;
+
   function startVoice() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { statusEl.textContent = "Voice not supported in this browser."; return; }
     const btn = document.getElementById('micBtn');
-    const rec = new SR();
-    rec.lang = 'en-US';
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    btn.textContent = "Listening...";
-    statusEl.textContent = "Listening for voice command...";
-    rec.onresult = (e) => {
-      const said = (e.results[0][0].transcript || "").trim();
-      if (said) {
-        document.getElementById('cmd').value = said;
-        sendCmd();
-      }
-    };
-    rec.onerror = (e) => { statusEl.textContent = "Voice error: " + e.error; };
-    rec.onend = () => { btn.textContent = "🎤 Mic"; };
-    rec.start();
+
+    if (_micActive) {
+      _micActive = false;
+      if (_micRec) { try { _micRec.stop(); } catch (e) {} _micRec = null; }
+      btn.textContent = "🎤 Mic";
+      btn.className = "save";
+      statusEl.textContent = "Mic stopped.";
+      return;
+    }
+
+    _micActive = true;
+    btn.textContent = "🔴 Stop Mic";
+    btn.className = "stop";
+    statusEl.textContent = "Mic ON (always listening — tap Stop Mic to turn off)";
+
+    function _listen() {
+      if (!_micActive) return;
+      const rec = new SR();
+      _micRec = rec;
+      rec.lang = 'en-US';
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) {
+            const said = (e.results[i][0].transcript || "").trim();
+            if (said) {
+              document.getElementById('cmd').value = said;
+              sendCmd();
+            }
+          }
+        }
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+          _micActive = false;
+          btn.textContent = "🎤 Mic";
+          btn.className = "save";
+          statusEl.textContent = "Mic permission denied.";
+        }
+      };
+      rec.onend = () => {
+        if (_micActive) setTimeout(_listen, 250);
+      };
+      try { rec.start(); } catch (e) {}
+    }
+    _listen();
   }
 
 
